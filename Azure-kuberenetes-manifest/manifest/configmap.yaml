@@ -1,0 +1,7 @@
+# client-config.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: client-config
+data:
+  CLIENT_ID: rise

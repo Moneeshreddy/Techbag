@@ -1,0 +1,37 @@
+# Define API version and kind of resource
+apiVersion: v1                  # Core API version
+kind: PersistentVolumeClaim     # Resource type for requesting storage
+
+# Metadata for the PVC
+metadata:
+  name: rise-pv               # Name of the PVC - referenced by Pods
+  labels:
+    app: fun-app             # Label to identify which app this PVC belongs to
+    storage: efs                # Label to identify storage type
+  
+  # Annotations provide additional information
+  annotations:
+    # Specify which storage class to use
+#    volume.beta.kubernetes.io/storage-class: "efs-sc"  # reason to comment: The annotation volume.beta.kubernetes.io/storage-class is deprecated. You can remove it; storageClassName: efs-sc is sufficient.
+
+    
+    # Identify the provisioner for this PVC
+    volume.kubernetes.io/storage-provisioner: "efs.csi.aws.com"
+
+# Specification for the PVC
+spec:
+  # Access modes define how the volume can be mounted
+  accessModes:
+    - ReadWriteMany             # Multiple pods can read and write simultaneously
+  
+  # Resource requirements
+  resources:
+    requests:
+      storage: 50Gi             # Request 50 gigabytes of storage
+  
+  # Name of the storage class to use
+  storageClassName: efs-sc      # Must match the name in storageclass.yaml
+  
+  # Specific PV to bind to (pre-created)
+#  volumeName: rise-pv         # Must match the name of the PV 
+# reason to comment volumeName: You're referencing a volumeName: rise-pv, which implies you're binding this PVC to a specific pre-created PV. However, if you're using dynamic provisioning with efs-sc, you should not specify volumeName. Kubernetes will dynamically create and bind the volume for you using the StorageClass.

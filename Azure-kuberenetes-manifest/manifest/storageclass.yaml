@@ -1,0 +1,65 @@
+# -----------------------------------------
+# 1) (Optional) Secret for Azure Storage CSI
+#    If you prefer to use an account key rather than
+#    the managed identity that AKS already has:
+# -----------------------------------------
+apiVersion: v1
+kind: Secret
+metadata:
+  name: azure-storage-secret
+  namespace: core-rise
+type: Opaque
+stringData:
+  azurestorageaccountname: "${AZURE_STORAGE_ACCOUNT}"
+  azurestorageaccountkey: "${AZURE_STORAGE_ACCOUNT_KEY}"  # set this env var too!
+
+---
+# -----------------------------------------
+# 2) StorageClass (CSI) for Azure File
+# -----------------------------------------
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: azurefile-sc
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "false"
+provisioner: file.csi.azure.com
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
+allowVolumeExpansion: true
+parameters:
+  skuName: Standard_ZRS
+  # if using the secret above, uncomment these two:
+  secretName: azure-storage-secret
+  secretNamespace: core-rise
+
+---
+# -----------------------------------------
+# 3) Static PersistentVolume pointing at your
+#    pre-created Azure File share
+# -----------------------------------------
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: azurefile-pv
+spec:
+  capacity:
+    storage: 50Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: azurefile-sc
+  csi:
+    driver: file.csi.azure.com
+    readOnly: false
+    # this must be the fully qualified Azure resource ID of the share:
+    volumeHandle: /subscriptions/${AZURE_SUBSCRIPTION_ID}\
+     /resourceGroups/${AZURE_RESOURCE_GROUP}\
+     /providers/Microsoft.Storage\
+     /storageAccounts/${AZURE_STORAGE_ACCOUNT}\
+     /fileServices/default/shares/${AZURE_FILE_SHARE}
+    volumeAttributes:
+      shareName: ${AZURE_FILE_SHARE}
+      # if using the secret above, uncomment:
+      secretName: azure-storage-secret
+      secretNamespace: core-rise

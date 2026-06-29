@@ -1,0 +1,222 @@
+# Define API version and kind of resource
+apiVersion: apps/v1  # Uses the apps/v1 API version which is stable for Deployments
+kind: Deployment     # Defines this as a Deployment resource which manages ReplicaSets
+
+# Metadata section contains name and labels for the Deployment
+metadata:
+  name: rise-app   # The name of the Deployment - used for kubectl commands and references
+  labels:
+    app: fun-app  # Label to identify this Deployment in queries and selectors
+
+# Specification for the Deployment
+spec:
+  replicas: 1        # Maintain 1 Pod replicas at all times (can be scaled by HPA)
+  
+  # Selector defines how the Deployment finds the Pods it manages
+  selector:
+    matchLabels:     # Pods with this label will be managed by this Deployment
+      app: fun-app
+  
+  # Strategy defines how Pods are replaced during updates
+  strategy:
+    type: RollingUpdate              # Use rolling updates to prevent downtime
+    rollingUpdate:                   # Rolling update configuration
+      maxSurge: 1                    # Allow 1 extra pod during updates
+      maxUnavailable: 0              # Prevent having fewer than desired replicas during updates
+  
+  # Template defines the Pod specification
+  template:
+    # Metadata for the Pods that will be created
+    metadata:
+      labels:
+        app: fun-app              # Label for the Pods - must match selector above
+      annotations:
+        prometheus.io/scrape: "true" # Tells Prometheus to scrape metrics from this Pod
+        prometheus.io/port: "8501"   # Specifies which port Prometheus should scrape
+    
+    # Specification for the Pods
+    spec:
+      # Security context applied at the Pod level
+      # securityContext:
+      #   fsGroup: 1000                # Sets file system group ID for all containers
+      #   runAsNonRoot: true           # Prevents containers from running as root
+      #   runAsUser: 1000              # Sets user ID for all containers
+      
+      terminationGracePeriodSeconds: 60  # Gives Pods 60 seconds to gracefully terminate
+      
+      # Init containers run before the main containers
+      initContainers:
+        - name: copy-app-files                 # Name of the init container
+          image: ""    # Docker image to use
+          imagePullPolicy: Always #IfNotPresent        # Only pull image if not present (saves bandwidth)
+          
+          # Security context for this specific container
+          # securityContext:
+          #   allowPrivilegeEscalation: false    # Prevents gaining more privileges than parent
+          #   capabilities:
+          #     drop:                            # Removes Linux capabilities
+          #       - ALL                          # Drops all capabilities for security
+          #   readOnlyRootFilesystem: false      # We need write access for copying files
+          #   runAsNonRoot: true                 # Don't run as root user
+          #   runAsUser: 1000                    # Run as user ID 1000
+          
+          # Command to execute in the init container
+          command:
+            - sh
+            - -c
+            - |
+              # Copy all application files in docker shared-app folder to the shared volume keeping a flat structure
+              cp -R /app/* /shared-app/
+              
+              # Set permissive permissions for all files
+              chmod -R 777 /shared-app
+              
+              echo 'Application files copied to shared volume'
+          
+          # Resource requirements and limits
+          resources:
+            requests:                          # Guaranteed resources for the container
+              memory: "512Mi"                  # Request 512MB memory
+              cpu: "100m"                      # Request 0.1 CPU cores
+            limits:                            # Maximum resources the container can use
+              memory: "16Gi"                    # Limit to 16GB memory
+              cpu: "4000m"                      # Limit to 4 CPU cores
+          
+          # Volume mounts for the container
+          volumeMounts:
+            - name: shared-data                # Name of the volume to mount
+              mountPath: /shared-app           # Where to mount the volume in container
+      
+      # Main application containers
+      containers:
+        - name: fun-app-container           # Name of the container
+          image: ""    # Docker image to use
+          imagePullPolicy: Always              # Always pull latest image version
+          
+          # Security context for this container
+          # securityContext:
+          #   allowPrivilegeEscalation: false    # Prevents gaining more privileges
+          #   capabilities:
+          #     drop:                            # Removes Linux capabilities
+          #       - ALL                          # Drops all capabilities for security
+          #   readOnlyRootFilesystem: false      # Need write access for app data
+          #   runAsNonRoot: true                 # Don't run as root user
+          #   runAsUser: 1000                    # Run as user ID 1000
+          
+          # Ports that the container exposes (Ollama 11434 removed)
+          ports:
+            - name: http                       # Named port for the Streamlit UI
+              containerPort: 8501              # Port number inside the container
+              protocol: TCP                    # Using TCP protocol
+            - name: api                        # Named port for the API
+              containerPort: 8000              # Port number inside the container
+              protocol: TCP                    # Using TCP protocol
+          
+          # Resource requirements and limits — REDUCED (no Ollama = less RAM/CPU)
+          resources:
+            requests:                          # Guaranteed resources for the container
+              memory: "1Gi"                    # Was 3Gi — Ollama needed 2GB+ alone
+              cpu: "1000m"                     # Was 4000m — no LLM inference to run
+            limits:                            # Maximum resources the container can use
+              memory: "4Gi"                    # Was 16Gi — only Streamlit + FastAPI + DuckDB
+              cpu: "2000m"                     # Was 4000m — external LLM handles compute
+          
+          # Volume mounts for the container
+          volumeMounts:
+            - name: shared-data                # Name of the volume to mount
+              mountPath: /shared-app           # Where to mount the volume in container
+          
+          # Environment variables for the container (OLLAMA_MODELS removed)
+          env:
+            - name: TZ                         # Timezone environment variable
+              value: "America/New_York"        # Set Eastern Time
+            - name: rise_DATA_DIR            # App-specific data directory
+              value: "/shared-app"             # Path to data in container
+            - name: rise_DATA_PATH
+              value: "/shared-app"
+            - name: PYTHONPATH                 # Python module search path
+              value: "/shared-app"             # Include app directories
+            - name: APP_VERSION                # Version tracking for debugging
+              value: "v3.0"                    # Match image version
+            - name: LOG_LEVEL                  # Logging verbosity control
+              value: "INFO"                    # Set to INFO level
+            - name: CLIENT_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: client-config
+                  key: CLIENT_ID
+            - name: LLM_PROVIDER              # Default LLM provider (admin selects model via UI)
+              value: "claude"
+          
+          # Liveness probe — REDUCED initial delay (no Ollama startup wait)
+          livenessProbe:
+            httpGet:                           # Do an HTTP GET request
+              path: /                          # Request the root path
+              port: 8501                       # On the Streamlit port
+            initialDelaySeconds: 45            # Was 120 — no Ollama model pull to wait for
+            periodSeconds: 15                  # Check every 15 seconds
+            timeoutSeconds: 5                  # Timeout after 5 seconds
+            failureThreshold: 3                # Allow 3 failures before restarting
+          
+          # Readiness probe — REDUCED initial delay
+          readinessProbe:
+            httpGet:                           # Do an HTTP GET request
+              path: /                          # Request the root path
+              port: 8501                       # On the Streamlit port
+            initialDelaySeconds: 30            # Was 60 — Streamlit starts in ~15s now
+            periodSeconds: 10                  # Check every 10 seconds
+            timeoutSeconds: 3                  # Timeout after 3 seconds
+            failureThreshold: 2                # Allow 2 failures before marking not ready
+          
+          # Startup probe — REDUCED (container starts in ~30s, not 2-5 min)
+          startupProbe:
+            httpGet:                           # Do an HTTP GET request
+              path: /                          # Request the root path
+              port: 8501                       # On the Streamlit port
+            initialDelaySeconds: 30            # Was 120 — no model download needed
+            periodSeconds: 10                  # Was 15 — faster checks
+            timeoutSeconds: 5                  # Timeout after 5 seconds
+            failureThreshold: 18               # Was 40 — 18 * 10s = 180s = 3 min max (generous)
+          
+          # Lifecycle hooks for graceful shutdown
+          lifecycle:
+            preStop:                           # Run before stopping container
+              exec:
+                command: ["sh", "-c", "sleep 10"]  # Wait 10s for connections to drain
+      
+      # Pod affinity rules for high availability
+      affinity:
+        podAntiAffinity:                       # Rules to avoid scheduling pods together
+          preferredDuringSchedulingIgnoredDuringExecution:  # Prefer (not require) these rules
+            - weight: 100                      # High weight makes this rule important
+              podAffinityTerm:
+                labelSelector:                 # Which pods to consider
+                  matchExpressions:
+                    - key: app                 # Look at the 'app' label
+                      operator: In             # Match values in the list
+                      values:
+                        - fun-app           # Match our app's label
+                topologyKey: kubernetes.io/hostname  # Spread across different nodes
+      
+      # Volumes used by the containers
+      volumes:
+        - name: shared-data                    # Name of the volume (used in volumeMounts)
+          persistentVolumeClaim:               # Use a PVC for storage
+            claimName: rise-pv               # Name of the PVC to use
+      
+      # Credentials for pulling private Docker images
+      imagePullSecrets:
+        - name: docker-hub-secret              # Reference Secret with Docker Hub credentials
+
+---
+# Pod Disruption Budget - prevents voluntary disruptions to maintain availability
+apiVersion: policy/v1                          # API version for PDB
+kind: PodDisruptionBudget                      # Resource type
+metadata:
+  name: rise-app-pdb                         # Name of the PDB
+  namespace: core-rise                       # Namespace where PDB will be created
+spec:
+  minAvailable: 1                              # Keep at least 1 pod running during disruptions
+  selector:                                    # Which pods are protected by this PDB
+    matchLabels:
+      app: fun-app                          # Match pods with this label

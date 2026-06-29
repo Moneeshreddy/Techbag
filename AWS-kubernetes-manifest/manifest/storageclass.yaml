@@ -1,0 +1,37 @@
+# Define API version and kind of resource
+apiVersion: storage.k8s.io/v1  # Storage API version
+kind: StorageClass              # Defines storage provisioning parameters
+
+# Metadata for the StorageClass
+metadata:
+  name: efs-sc                  # Name of the StorageClass - referenced by PVCs
+  annotations:
+    # Indicates this is not the default storage class
+    storageclass.kubernetes.io/is-default-class: "false"
+
+# Specifies the provisioner to use (AWS EFS CSI driver)
+provisioner: efs.csi.aws.com    # AWS EFS Container Storage Interface driver
+
+# Parameters specific to the EFS provisioner
+parameters:
+  # Use EFS access points mode for provisioning
+  provisioningMode: efs-ap      # EFS Access Points mode
+  
+  # Set directory permissions (owner read/write/execute, group and others read/execute)
+  directoryPerms: "755"         # Permissions for created directories
+  
+  # File system ID from Terraform output (dynamically inserted)
+  fileSystemId: ${EFS_ID}       # The actual EFS file system ID
+  
+  # Performance settings for EFS
+  performanceMode: generalPurpose  # Lower latency over max I/O
+  throughputMode: bursting         # Bursting vs provisioned throughput
+
+# Policy for reclaiming the volume when PVC is deleted
+reclaimPolicy: Retain           # Keep the volume even after PVC is deleted
+
+# When to bind the PVC to a PV
+volumeBindingMode: Immediate    # Bind immediately when PVC is created
+
+# Whether the volume can be expanded after creation
+allowVolumeExpansion: true      # Allow increasing volume size later

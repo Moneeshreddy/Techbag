@@ -1,0 +1,82 @@
+# Define API version and kind of resource
+apiVersion: autoscaling/v2      # Use autoscaling API v2 for advanced metrics
+kind: HorizontalPodAutoscaler   # Resource type for automatically scaling pods
+
+# Metadata for the HPA
+metadata:
+  name: rise-app-hpa          # Name of the HPA resource
+  namespace: core-rise        # Namespace where HPA will be created
+  labels:
+    app: fun-app             # Label to identify which app this HPA belongs to
+
+# Specification for the HPA
+spec:
+  # Reference to the resource being scaled
+  scaleTargetRef:
+    apiVersion: apps/v1         # Target resource API version
+    kind: Deployment            # Type of resource to scale (Deployment)
+    name: rise-app            # Name of the specific Deployment to scale
+  
+  # Scaling limits
+  minReplicas: 1                # Minimum number of pods at all times
+  maxReplicas: 8               # Maximum number of pods allowed
+  
+  # Metrics used for scaling decisions
+  metrics:
+    # First metric: CPU utilization
+    - type: Resource            # This is a resource metric (CPU/Memory)
+      resource:
+        name: cpu               # Specifically monitoring CPU
+        target:
+          type: Utilization     # Based on percentage utilization
+          averageUtilization: 70  # Scale up if utilization exceeds 70%
+    
+    # Second metric: Memory utilization
+    - type: Resource            # Another resource metric
+      resource:
+        name: memory            # Specifically monitoring memory
+        target:
+          type: Utilization     # Based on percentage utilization
+          averageUtilization: 70  # Scale up if utilization exceeds 70%
+  
+  # Custom scaling behavior settings
+  behavior:
+    # Scale-up behavior
+    scaleUp:
+      # How long to wait before considering scale-up after a previous one
+      stabilizationWindowSeconds: 120  # 2 minute stabilization window
+      
+      # Policies governing scale-up decisions
+      policies:
+        # Scale up by percentage
+        - type: Percent
+          value: 50            # number of pods (50% increase)
+          periodSeconds: 60     # Within a 1-minute period
+        
+        # Scale up by absolute number
+        - type: Pods
+          value: 2              # Add up to 2 pods at a time
+          periodSeconds: 60     # Within a 1-minute period
+      
+      # How to choose between multiple policies
+      selectPolicy: Max         # Use the policy that results in the highest change
+    
+    # Scale-down behavior
+    scaleDown:
+      # How long to wait before considering scale-down
+      stabilizationWindowSeconds: 300  # 5-minute waiting period before scaling down
+      
+      # Policies governing scale-down decisions
+      policies:
+        # Scale down by percentage
+        - type: Percent
+          value: 10             # Reduce by 10% at a time
+          periodSeconds: 60     # Within a 1-minute period
+        
+        # Scale down by absolute number
+        - type: Pods
+          value: 1              # Remove at most 1 pod at a time
+          periodSeconds: 60     # Within a 1-minute period
+      
+      # How to choose between multiple policies
+      selectPolicy: Min         # Use the policy that results in the smallest change
